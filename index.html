@@ -128,7 +128,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </head>
 <body>
 <header class="top">
-  <div class="brand" title="RTTY Station for QMX v17 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v17</span></div>
+  <div class="brand" title="RTTY Station for QMX v18 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v18</span></div>
   <div class="freqbox" id="freqbox" title="Mouse wheel or ‹ › to tune · click the number to type a frequency"><button class="tb" id="tDn">‹</button><span id="freq">14.080.00</span><button class="tb" id="tUp">›</button><select id="tStep" title="Tuning step"><option value="1">1 Hz</option><option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000">1 kHz</option><option value="10000">10 kHz</option></select><span id="freqSrc" class="tag">manual</span><span id="rfLbl" class="small"></span></div>
   <div class="topbtns">
     <button id="btnIQ" title="Receive the QMX's raw I/Q stream: a 48 kHz wide waterfall and skimmer. Needs CAT.">I/Q 48 kHz</button>
@@ -198,6 +198,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <label>Baud <select id="baud"></select></label>
       <label>Shift <select id="shift"></select></label>
       <label id="spanWrap" class="hidden" title="Waterfall width in I/Q mode">Span <select id="span"><option value="48000">48 kHz</option><option value="24000">24 kHz</option><option value="12000">12 kHz</option><option value="6000">6 kHz</option><option value="3000">3 kHz</option></select></label>
+      <label id="flatWrap" class="hidden" title="Flatten the noise floor: takes out the broad hump the QMX makes at the I/Q centre and the roll-off at the edges. Narrow signals are left as they are."><input type="checkbox" id="flat">Flat</label>
       <span class="sep"></span>
       <label title="Automatic frequency control"><input type="checkbox" id="afc">AFC</label>
       <label title="Automatic threshold control (selective fading)"><input type="checkbox" id="atc">ATC</label>
@@ -238,7 +239,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 <dialog id="dlg">
   <div class="dlgh"><span>Settings</span><button id="dlgX">✕</button></div>
   <div class="dlgb">
-    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v17 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
+    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v18 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
     <h4>Station</h4>
     <div class="fld"><label>My call</label><input type="text" id="s_mycall"></div>
     <div class="fld"><label>My name</label><input type="text" id="s_myname"></div>
@@ -716,7 +717,7 @@ const DEFAULTS = {
   baud: '45.45', shift: '170', afc: true, atc: true, rev: false, net: true, autoRx: true, autoCq: false, squelch: 45, confirmN: 2,
   txCenter: 2210, txLevel: 0.5, ptt: 'cat', stopBits: '1.5', usos: true, diddle: true, setDigi: false, cqInterval: 20,
   inDev: '', outDev: '', monDev: '', spk: false, af: 40, rf: 100, fmin: 200, fmax: 3200,
-  engines: ['normal', 'flutter', 'plain'], dial: 14080000, mainCenter: 1500, rig: 'qmx', civAddr: '94', catBaud: '', setData: true, iq: false, centre: false, tuneStep: 100, tuneRate: 1, iqOffset: 12000, iqSpan: 48000, iqCenter: null,
+  engines: ['normal', 'flutter', 'plain'], dial: 14080000, mainCenter: 1500, rig: 'qmx', civAddr: '94', catBaud: '', setData: true, iq: false, centre: false, tuneStep: 100, tuneRate: 1, iqOffset: 12000, iqSpan: 48000, iqCenter: null, flat: true,
   macros: DEFAULT_MACROS,
 };
 function loadSettings() {
@@ -909,7 +910,7 @@ const spec = {
     this.ring = new Float32Array(this.N); this.ringQ = new Float32Array(this.N); this.win = new Float32Array(this.N);
     for (let i = 0; i < this.N; i++) this.win[i] = 0.5 - 0.5 * Math.cos(TWO_PI * i / (this.N - 1));
     this.re = new Float64Array(this.N); this.im = new Float64Array(this.N);
-    this.db = new Float32Array(this.nb); this.avg = null; this.smooth = null; this.hop = Math.round(fs * 0.08);
+    this.db = new Float32Array(this.nb); this.avg = null; this.smooth = null; this.raw = null; this.base = null; this.baseReady = false; this.hop = Math.round(fs * 0.08);
   },
   push(d) {
     for (let i = 0; i < d.length; i++) { this.ring[this.w] = d[i]; this.w = (this.w + 1) % this.N; if (++this.cnt >= this.hop) { this.cnt = 0; this.frame(); } }
@@ -930,12 +931,41 @@ const spec = {
       for (let k = -W; k <= W; k++) db[h + k] = a + (b - a) * (k + W + 1) / (2 * W + 2);
     }
     else for (let k = 0; k < nb; k++) db[k] = 10 * Math.log10(re[k] * re[k] + im[k] * im[k] + 1e-20);
+    if (this.iq) this.flatten(db);
     if (!this.avg) { this.avg = Float32Array.from(db); this.smooth = Float32Array.from(db); }
     for (let k = 0; k < nb; k++) { this.avg[k] += (db[k] - this.avg[k]) * 0.15; this.smooth[k] += (db[k] - this.smooth[k]) * 0.5; }
     const k0 = Math.max(1, Math.floor(this.binOf(viewLo()))), k1 = Math.min(nb - 2, Math.ceil(this.binOf(viewHi())));
     const arr = Array.from(this.avg.subarray(k0, k1)).sort((a, b) => a - b);
     const med = arr.length ? arr[arr.length >> 1] : -100; this.nf += (med - this.nf) * 0.1;
     drawSpectrum(); drawWaterfallRow();
+  },
+  // Floor flattening (I/Q mode). The QMX's own noise makes a broad hump at the I/Q centre
+  // (about 2 kHz wide, worse on the high bands), and the band edges roll off. Learn the shape
+  // of the noise floor and take it out, so the waterfall shows flat noise with the signals on it.
+  // The floor is a low percentile over ~375 Hz of spectrum, so narrow signals (RTTY tones,
+  // carriers) don't count towards it and are left as they are; only broad bumps are removed.
+  flatten(db) {
+    const N = this.N, STEP = 16, HALF = 32, G = N / STEP;
+    if (!this.raw || this.raw.length !== N) { this.raw = Float32Array.from(db); this.base = null; this.fcnt = 0; }
+    const raw = this.raw; for (let k = 0; k < N; k++) raw[k] += (db[k] - raw[k]) * 0.15;
+    if (!S.flat) return;
+    if (!this.base || this.fcnt++ % 2 === 0) {
+      const pts = new Float32Array(G + 1), tmp = new Float32Array(2 * HALF);
+      for (let g = 0; g <= G; g++) {
+        const c = Math.min(N - HALF, Math.max(HALF, g * STEP)); tmp.set(raw.subarray(c - HALF, c + HALF)); tmp.sort();
+        pts[g] = tmp[HALF >> 1];                                   // 25th percentile
+      }
+      const sorted = Float32Array.from(pts.subarray(G >> 3, G - (G >> 3))).sort(), ref = sorted[sorted.length >> 1];
+      if (!this.base) this.base = new Float32Array(N);
+      const b = this.base, first = !this.baseReady;
+      for (let k = 0; k < N; k++) {
+        const g = k / STEP, g0 = Math.floor(g), t = g - g0, v = pts[g0] + (pts[Math.min(G, g0 + 1)] - pts[g0]) * t;
+        const corr = Math.max(-15, Math.min(30, v - ref));
+        b[k] = first ? corr : b[k] + (corr - b[k]) * 0.1;
+      }
+      this.baseReady = true;
+    }
+    const b = this.base; for (let k = 0; k < N; k++) db[k] -= b[k];
   },
   binOf(f) { return this.iq ? f / this.fs * this.N + this.N / 2 : f / this.fs * this.N; },
   freqOf(k) { return this.iq ? (k - this.N / 2) * this.fs / this.N : k * this.fs / this.N; },
@@ -1128,7 +1158,7 @@ function qsyKeep(newDial, send = true) {
   if (main) { if (st.iq) S.iqCenter = main.center; else S.mainCenter = main.center; }
   const c = cv.wf, g = c.getContext('2d'), dx = -d / (viewHi() - viewLo()) * c.width;
   g.drawImage(c, dx, 0); g.fillStyle = '#00000a'; if (dx > 0) g.fillRect(0, 0, dx, c.height); else g.fillRect(c.width + dx, 0, -dx, c.height);
-  spec.avg = null; if (st.iq) { st.viewC -= d; followView(); }
+  spec.avg = null; st.skimQuiet = []; if (st.iq) { st.viewC -= d; followView(); }
   setDial(newDial, send); st.iqHold = performance.now() + 400;
 }
 // ---------- tuning ----------
@@ -1217,17 +1247,19 @@ function skimScan() {
   if (!spec.avg || !main) return;
   const sh = 170 === mainShift() || S.shift === 'auto' ? 170 : mainShift();
   const lo = st.iq ? -spec.fs / 2 + 1500 : S.fmin, hi = st.iq ? spec.fs / 2 - 1500 : S.fmax;
-  // in I/Q mode leave ±250 Hz around the centre alone: only the radio's own oscillator lives there
-  const pk = peaksNear((lo + hi) / 2, (hi - lo) / 2).filter(p => p.p > spec.nf + 9 && !(st.iq && Math.abs(p.f) < 250));
+  // in I/Q mode leave ±1.5 kHz around the centre alone: the radio's own noise hump lives there
+  const now = Date.now();
+  st.skimQuiet = (st.skimQuiet || []).filter(q => q.until > now);
+  const pk = peaksNear((lo + hi) / 2, (hi - lo) / 2).filter(p => p.p > spec.nf + 9 && !(st.iq && Math.abs(p.f) < 1500));
   // ignore keying sidebands: keep only peaks that are the strongest within 60 Hz
   const pk2 = pk.filter(p => !pk.some(q => q !== p && Math.abs(q.f - p.f) < 60 && q.p > p.p));
   const centers = [];
   for (const a of pk2) for (const b of pk2) if (b.f > a.f && Math.abs(b.f - a.f - sh) < 12) centers.push({ c: (a.f + b.f) / 2, p: a.p + b.p });
   centers.sort((x, y) => y.p - x.p);
-  const now = Date.now();
   for (const c of centers) {
     const ex = skims.find(s => Math.abs(s.center - c.c) < 90);
     if (ex) { ex.extra.seen = now; continue; }
+    if (st.skimQuiet.some(q => Math.abs(q.c - c.c) < 60)) continue;   // a steady line that never printed anything
     // a candidate must show up in 3 scans within a few seconds before it gets a decoder (noise peaks don't persist)
     st.skimCand = (st.skimCand || []).filter(k => now - k.last < 4000);
     let k = st.skimCand.find(k => Math.abs(k.c - c.c) < 40);
@@ -1243,6 +1275,10 @@ function skimScan() {
   for (let i = skims.length - 1; i >= 0; i--) {
     const s = skims[i];
     const dup = skims.some((o, j) => j < i && Math.abs(o.center - s.center) < 90);
+    // Steady birdies and the comb of lines from the PC or the radio's clocks can pair up like a
+    // mark/space pair. The squelch keeps them from printing; once a decoder has sat on one for
+    // 30 s without a single character, leave that spot alone for 3 minutes.
+    if (!dup && !s.extra.lastChar && now - s.extra.created > 30000) { st.skimQuiet.push({ c: s.center, until: now + 180000 }); skims.splice(i, 1); continue; }
     if (dup || (now - s.extra.seen > 25000 && now - (s.extra.lastChar || s.extra.created) > 25000)) skims.splice(i, 1);
   }
   for (const s of skims) {
@@ -1382,6 +1418,7 @@ function setIqUI() {
   $('btnIQ').classList.toggle('on', !!S.iq);
   $('btnIQ').textContent = S.iq ? (st.iq ? 'I/Q 48 kHz ✓' : 'I/Q (waiting)') : 'I/Q 48 kHz';
   $('spanWrap').classList.toggle('hidden', !st.iq);
+  $('flatWrap').classList.toggle('hidden', !st.iq); $('flat').checked = !!S.flat;
   $('span').value = String(S.iqSpan);
 }
 async function toggleIQ() {
@@ -1917,6 +1954,7 @@ function buildUI() {
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); stepTune(e.shiftKey ? 10 : 1); }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); stepTune(e.shiftKey ? -10 : -1); }
   });
+  $('flat').onchange = () => { S.flat = $('flat').checked; saveSettings(); };
   $('span').onchange = () => { S.iqSpan = +$('span').value; saveSettings(); st.viewC = main ? main.center : 0; followView(); if (S.iqSpan >= spec.fs) st.viewC = 0; };
   setIqUI(); rigUI();
 
