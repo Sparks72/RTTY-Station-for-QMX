@@ -6,7 +6,7 @@ One self-contained HTML file. Nothing to install: open it in Chrome or Edge, plu
 
 > An independent program by Paul, G4ADF / DJ0CU. It is not made by or affiliated with QRP Labs, Yaesu or Icom.
 
-![RTTY Station for QMX](screenshot.png)
+![RTTY Station for QMX](screenshot1.jpg)
 
 **Run it online:** https://sparks72.github.io/RTTY-Station-for-QMX/
 (or download `index.html` and double-click it to run offline)
