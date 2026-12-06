@@ -76,6 +76,8 @@ Older Yaesu radios with the 5-byte binary protocol (FT-817/818/857/897) are not 
 5. Open **⚙ Settings**: choose your radio, check the receive and transmit audio devices, and enter your call, name, QTH and locator.
 6. Click a signal on the waterfall and watch the text appear.
 
+**On an Android phone or tablet (experimental):** Chrome for Android usually has no Web Serial, so the program reaches the QMX over **WebUSB** instead, automatically. Connect the QMX with a USB-C OTG cable or adapter, open the page in Chrome and tap **Connect QMX (CAT)**. The status line then says *QMX (WebUSB) connected*. This works for the QMX (a standard USB serial device); the FT-710 and IC-7300 use a different USB serial chip and still need a PC. Whether the phone also offers the QMX's USB sound card for receive and transmit audio depends on the phone.
+
 **Before transmitting the first time:** use a dummy load, set the TX level to about 50 %, and check that the radio keys up and returns to receive.
 
 ### Keyboard
