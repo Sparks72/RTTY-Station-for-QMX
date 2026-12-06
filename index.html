@@ -147,7 +147,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </head>
 <body>
 <header class="top">
-  <div class="brand" title="RTTY Station for QMX v20 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v20</span></div>
+  <div class="brand" title="RTTY Station for QMX v21 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v21</span></div>
   <div class="freqbox" id="freqbox" title="Mouse wheel or ‹ › to tune · click the number to type a frequency"><button class="tb" id="tDn">‹</button><span id="freq">14.080.00</span><button class="tb" id="tUp">›</button><select id="tStep" title="Tuning step"><option value="1">1 Hz</option><option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000">1 kHz</option><option value="10000">10 kHz</option></select><span id="freqSrc" class="tag">manual</span><span id="rfLbl" class="small"></span></div>
   <div class="topbtns">
     <button id="btnIQ" title="Receive the QMX's raw I/Q stream: a 48 kHz wide waterfall and skimmer. Needs CAT.">I/Q 48 kHz</button>
@@ -258,7 +258,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 <dialog id="dlg">
   <div class="dlgh"><span>Settings</span><button id="dlgX">✕</button></div>
   <div class="dlgb">
-    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v20 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
+    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v21 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
     <h4>Station</h4>
     <div class="fld"><label>My call</label><input type="text" id="s_mycall"></div>
     <div class="fld"><label>My name</label><input type="text" id="s_myname"></div>
@@ -2086,7 +2086,10 @@ const cat = {
   port: null, writer: null, reader: null, ok: false, buf: '', chain: Promise.resolve(), poll: null,
   async connect() {
     // Web Serial on PCs; on phones whose Chrome has no Web Serial, the QMX is reached over WebUSB instead
-    const SER = ('serial' in navigator) ? navigator.serial : (('usb' in navigator) && window.webSerialPolyfill) || null;
+    // Chrome for Android has Web Serial, but it finds no USB serial ports on most phones,
+    // so on Android go straight to WebUSB.
+    const android = /Android/i.test(navigator.userAgent), usbOK = ('usb' in navigator) && window.webSerialPolyfill;
+    const SER = (android && usbOK) ? window.webSerialPolyfill : ('serial' in navigator) ? navigator.serial : usbOK || null;
     if (!SER) { msg('Neither Web Serial nor WebUSB is available here. Use Chrome or Edge.'); return; }
     try {
       if (this.ok) { await this.disconnect(); return; }
