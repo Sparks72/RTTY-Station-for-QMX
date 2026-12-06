@@ -147,7 +147,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </head>
 <body>
 <header class="top">
-  <div class="brand" title="RTTY Station for QMX v21 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v21</span></div>
+  <div class="brand" title="RTTY Station for QMX v22 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v22</span></div>
   <div class="freqbox" id="freqbox" title="Mouse wheel or ‹ › to tune · click the number to type a frequency"><button class="tb" id="tDn">‹</button><span id="freq">14.080.00</span><button class="tb" id="tUp">›</button><select id="tStep" title="Tuning step"><option value="1">1 Hz</option><option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000">1 kHz</option><option value="10000">10 kHz</option></select><span id="freqSrc" class="tag">manual</span><span id="rfLbl" class="small"></span></div>
   <div class="topbtns">
     <button id="btnIQ" title="Receive the QMX's raw I/Q stream: a 48 kHz wide waterfall and skimmer. Needs CAT.">I/Q 48 kHz</button>
@@ -258,7 +258,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 <dialog id="dlg">
   <div class="dlgh"><span>Settings</span><button id="dlgX">✕</button></div>
   <div class="dlgb">
-    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v21 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
+    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v22 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
     <h4>Station</h4>
     <div class="fld"><label>My call</label><input type="text" id="s_mycall"></div>
     <div class="fld"><label>My name</label><input type="text" id="s_myname"></div>
@@ -1957,10 +1957,21 @@ function monitorUnsafe() {
   const lbl = target ? target.label : '';
   return /qmx/i.test(lbl) || rig().audioRe.test(lbl) || (S.monDev && S.monDev === S.outDev);
 }
+// On Android, Chrome sends every sound to the QMX's USB sound card, so the phone can't play the
+// listen audio: there you listen at the QMX's headphone socket and AF sets the QMX's own volume.
+const ANDROID = /Android/i.test(navigator.userAgent);
+// AF is the QMX's own volume (CAT AG) when connected to a QMX and the program isn't playing the sound
+function afRadio() { return cat.ok && !!rig().setAf && (!S.spk || ANDROID); }
 function applyAF() {
-  $('af').value = S.af; $('afV').textContent = S.af; $('spk').checked = !!S.spk;
+  $('spk').checked = !!S.spk && !ANDROID;
+  const radio = afRadio();
+  $('af').parentElement.title = radio ? 'QMX headphone volume (set in the radio over CAT)' : 'Listen volume';
+  if (radio) {
+    if (st.afQ != null) { if (!st.afDrag) $('af').value = Math.min(100, Math.round(st.afQ / 2)); $('afV').textContent = Math.round(st.afQ / 4) + 'dB'; }
+    else $('afV').textContent = '—';
+  } else { $('af').value = S.af; $('afV').textContent = S.af; }
   if (!rxAudio) return;
-  let g = S.spk ? Math.pow(S.af / 100, 2) * 2.5 : 0;
+  let g = (S.spk && !ANDROID) ? Math.pow(S.af / 100, 2) * 2.5 : 0;
   if (g > 0 && monitorUnsafe()) { g = 0; msg('Listen audio would go to the radio. Choose your PC speakers under Settings → Listen output.'); }
   if (st.tx || st.tuning) g = 0;
   rxAudio.monG.gain.setTargetAtTime(g, rxAudio.ctx.currentTime, 0.03);
@@ -2009,7 +2020,8 @@ function interp(v, pts) { for (let i = 1; i < pts.length; i++) if (v <= pts[i][0
 const RIGS = {
   qmx: {
     label: 'QRP Labs QMX', short: 'QMX', baud: 38400, stopBits: 1, iq: true, audioRe: /qmx/i, rf: { max: 80, unit: 'dB' },
-    init: () => ['FA;MD;RG;VN;'], dataMode: () => [],
+    init: () => ['FA;MD;RG;AG;VN;'], dataMode: () => [],
+    setAf: q => 'AG0' + pad(Math.round(q), 3) + ';', readAf: () => 'AG;',   // QMX volume, in 0.25 dB steps
     setFreq: f => 'FA' + pad(f, 11) + ';', readFreq: () => 'FA;',
     ptt: on => on ? 'TX;' : 'RX;',
     pollRx: k => (k % 2 ? 'SM0;' : 'FA;') + (k % 10 === 5 ? 'MD;' : ''), pollTx: k => (k % 2 ? 'SW;' : 'PC;'),
@@ -2020,6 +2032,7 @@ const RIGS = {
       if ((m = /^PC(\d+)$/.exec(r))) { const w = parseInt(m[1], 10) / 10; return { pwr: { w, txt: w.toFixed(1) + ' W', pct: Math.min(1, w / 10), scale: '0,2,4,6,8,10W' } }; }
       if ((m = /^SW(\d+)$/.exec(r))) return { swr: parseInt(m[1], 10) / 100 };
       if ((m = /^RG(\d+)$/.exec(r))) return { rf: parseInt(m[1], 10) };
+      if ((m = /^AG0?(\d+)$/.exec(r))) return { af: parseInt(m[1], 10) };
       if ((m = /^VN(.+)$/.exec(r))) return { fw: m[1] };
       if ((m = /^MD(\d)$/.exec(r))) return { mode: { 1: 'LSB', 2: 'USB', 3: 'CW', 5: 'AM', 6: 'FSK', 7: 'CW-R', 8: 'SWR tune', 9: 'FSK-R' }[m[1]] || 'MD' + m[1] };
       if ((m = /^FA(\d{6,})$/.exec(r))) return { freq: parseInt(m[1], 10) };
@@ -2107,7 +2120,7 @@ const cat = {
         if (st.tx || st.tuning) { this.send(R.pollTx(k)); return; }   // power/SWR, also keeps CAT alive during TX
         this.send(R.pollRx(k));
       }, 500);
-      this.status(); $('btnCat').classList.add('on'); rigUI();
+      this.status(); $('btnCat').classList.add('on'); rigUI(); applyAF();
       $('freqSrc').textContent = R.short; $('freqSrc').classList.add('ok');
       setRxMode();
     } catch (e) { msg('CAT: ' + e.message); }
@@ -2121,7 +2134,7 @@ const cat = {
     try { this.writer && this.writer.releaseLock(); } catch (e) { }
     try { await this.port.close(); } catch (e) { }
     this.port = this.writer = this.reader = null;
-    $('stCat').textContent = 'not connected'; $('btnCat').classList.remove('on'); rigUI();
+    $('stCat').textContent = 'not connected'; $('btnCat').classList.remove('on'); rigUI(); st.afQ = null; applyAF();
     $('freqSrc').textContent = 'manual'; $('freqSrc').classList.remove('ok');
     if (wasIQ) setRxMode();
   },
@@ -2164,6 +2177,7 @@ const cat = {
     if (x.pwr) { st.pwr = x.pwr; st.pwrAt = now; }
     if (x.swr != null) { st.swr = x.swr; st.swrAt = now; }
     if (x.rf != null) { st.rfDb = x.rf; applyRF(false); }
+    if (x.af != null) { st.afQ = x.af; if (afRadio() && !st.afDrag) applyAF(); }
     if (x.fw) { st.fw = x.fw; this.status(); }
     if (x.mode) { st.mode = x.mode; this.status(); }
     if (x.ng && !st.ngWarned) { st.ngWarned = true; msg(rig().short + ' rejected a command (NG). Check the CI-V address in Settings.'); }
@@ -2416,7 +2430,16 @@ function buildUI() {
   for (const k of ['afc', 'atc', 'rev', 'net', 'centre', 'autoRx', 'autoCq']) {
     $(k).checked = !!S[k]; $(k).onchange = () => { S[k] = $(k).checked; saveSettings(); applyMainSettings(); if (k === 'autoCq' && !S.autoCq) clearTimeout(st.cqTimer); };
   }
-  $('af').oninput = () => { S.af = +$('af').value; if (S.af > 0 && !S.spk) S.spk = true; applyAF(); saveSettings(); };
+  let afTimer = null;
+  $('af').oninput = () => {
+    if (afRadio()) {   // QMX volume: 0-100 on the slider = 0-50 dB in the radio
+      st.afDrag = true; st.afQ = +$('af').value * 2; applyAF();
+      clearTimeout(afTimer); afTimer = setTimeout(() => { cat.send(rig().setAf(st.afQ)); setTimeout(() => { st.afDrag = false; cat.send(rig().readAf()); }, 200); }, 120);
+      return;
+    }
+    S.af = +$('af').value; if (S.af > 0 && !S.spk) S.spk = true; applyAF(); saveSettings();
+  };
+  if (ANDROID) $('spk').closest('label').classList.add('hidden');
   $('spk').onchange = () => { S.spk = $('spk').checked; if (S.spk && S.af < 5) S.af = 40; if (S.spk && !rxAudio) msg('Click "Start audio" to hear the receiver.'); applyAF(); saveSettings(); };
   const applyTxl = () => { $('txl').value = Math.round(S.txLevel * 100); $('txlV').textContent = Math.round(S.txLevel * 100); if (txAudio) txAudio.gain.gain.setTargetAtTime(S.txLevel, txAudio.ctx.currentTime, 0.02); };
   $('txl').oninput = () => { S.txLevel = +$('txl').value / 100; applyTxl(); saveSettings(); };
