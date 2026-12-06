@@ -142,12 +142,30 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   .fld,.fld *{min-width:0;max-width:100%}
   .dlgf{flex-wrap:wrap}
   .status{height:auto;flex-wrap:wrap;gap:2px 12px;padding:4px 8px;white-space:normal}
+  /* scope and tuning dial side by side, the level controls underneath */
+  .side{display:grid;grid-template-columns:1fr 1fr;align-items:center;justify-items:center;gap:4px 8px}
+  .side > *{grid-column:1/-1}
+  .side > #scope, .side > .knobbox{grid-column:auto}
+  #scope{width:min(40vw,150px);height:min(40vw,150px)}
+  .side > .knobbox{border:0;padding:0;width:100%}
+  .side > .knobbox .knobt{font-size:11px;margin:0}
+  .side > .knobbox #knob{width:min(40vw,150px);height:min(40vw,150px)}
+  .side > .knobbox .knobctl{flex-direction:column;align-items:center;gap:3px;margin-top:2px}
+  /* the received text gets most of the room */
+  .left > .main{flex:0 0 auto;height:40vh;min-height:160px}
+  .left > .panes3{flex:0 0 auto;height:24vh}
+  /* phone bar: show / hide the less-used parts */
+  .left > .phonebar{display:flex;gap:6px}
+  .phonebar button{flex:1;padding:7px 4px;font-size:12px}
+  body:not(.sh-dec) .panes3, body:not(.sh-log) .logrow{display:none}
+  body:not(.sh-opt) .ctlrow > :not(#btnTx):not(#btnTune):not(#btnAbort):not(#btnClear){display:none}
 }
+.phonebar{display:none}
 </style>
 </head>
 <body>
 <header class="top">
-  <div class="brand" title="RTTY Station for QMX v22 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v22</span></div>
+  <div class="brand" title="RTTY Station for QMX v23 — by Paul G4ADF / DJ0CU. An independent program, not made by QRP Labs.">RTTY Station for QMX <span class="small">v23</span></div>
   <div class="freqbox" id="freqbox" title="Mouse wheel or ‹ › to tune · click the number to type a frequency"><button class="tb" id="tDn">‹</button><span id="freq">14.080.00</span><button class="tb" id="tUp">›</button><select id="tStep" title="Tuning step"><option value="1">1 Hz</option><option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000">1 kHz</option><option value="10000">10 kHz</option></select><span id="freqSrc" class="tag">manual</span><span id="rfLbl" class="small"></span></div>
   <div class="topbtns">
     <button id="btnIQ" title="Receive the QMX's raw I/Q stream: a 48 kHz wide waterfall and skimmer. Needs CAT.">I/Q 48 kHz</button>
@@ -186,6 +204,11 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     </div>
 
     <div class="pane main"><div class="ph">Best guess (best of the three decoders) <span id="bestLbl"></span></div><div class="rx" id="rx0"></div></div>
+    <div class="phonebar" id="phonebar">
+      <button data-sec="dec" title="The three single decoders">3 decoders</button>
+      <button data-sec="log" title="Call, RST, exchange and Log QSO">Log</button>
+      <button data-sec="opt" title="Baud, shift, AFC, ATC, squelch and the other options">Options</button>
+    </div>
     <div class="panes3">
       <div class="pane"><div class="ph"><select id="eng0"></select><span class="small" id="sc0"></span></div><div class="rx" id="rx1"></div></div>
       <div class="pane"><div class="ph"><select id="eng1"></select><span class="small" id="sc1"></span></div><div class="rx" id="rx2"></div></div>
@@ -258,7 +281,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 <dialog id="dlg">
   <div class="dlgh"><span>Settings</span><button id="dlgX">✕</button></div>
   <div class="dlgb">
-    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v22 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
+    <div class="note" style="font-size:12px;color:var(--text)"><b>RTTY Station for QMX</b> v23 · by Paul G4ADF / DJ0CU<br>An independent program, not made by QRP Labs. Also works with the Yaesu FT-710 and Icom IC-7300.</div>
     <h4>Station</h4>
     <div class="fld"><label>My call</label><input type="text" id="s_mycall"></div>
     <div class="fld"><label>My name</label><input type="text" id="s_myname"></div>
@@ -1730,6 +1753,22 @@ function knobTurn(delta) {
   if (n) stepTune(n * S.tuneRate);
   drawKnob();
 }
+// Phones: the tuning dial moves next to the scope, and the less-used parts can be folded away
+const PHONE = window.matchMedia('(max-width:700px)');
+function placeKnob() {
+  const kb = document.querySelector('.knobbox'), side = document.querySelector('.side'), right = document.querySelector('.right');
+  if (PHONE.matches) { if (kb.parentElement !== side) $('scope').after(kb); }
+  else if (kb.parentElement !== right) right.prepend(kb);
+}
+function setupPhone() {
+  S.phoneShow = S.phoneShow || {};
+  const sync = () => document.querySelectorAll('#phonebar button').forEach(b => {
+    const on = !!S.phoneShow[b.dataset.sec]; document.body.classList.toggle('sh-' + b.dataset.sec, on); b.classList.toggle('on', on);
+  });
+  document.querySelectorAll('#phonebar button').forEach(b => b.onclick = () => { S.phoneShow[b.dataset.sec] = !S.phoneShow[b.dataset.sec]; sync(); saveSettings(); });
+  sync(); placeKnob();
+  PHONE.addEventListener('change', placeKnob);
+}
 function knobAngleAt(e) { const r = $('knob').getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); }
 function setupKnob() {
   const c = $('knob');
@@ -2493,6 +2532,7 @@ function buildUI() {
   window.addEventListener('beforeunload', () => { if (st.tx || st.tuning) ptt(false); if (rxAudio && rxAudio.iq) cat.send('Q90;'); });
   $('btnIQ').onclick = toggleIQ;
   $('tStep').value = String(S.tuneStep); setupKnob();
+  setupPhone();
   $('tUp').onclick = () => stepTune(1); $('tDn').onclick = () => stepTune(-1);
   $('freqbox').addEventListener('wheel', e => { e.preventDefault(); stepTune(e.deltaY < 0 ? 1 : -1); }, { passive: false });
   document.addEventListener('keydown', e => {
